@@ -1,4 +1,4 @@
-# Release on tag: `git tag v3.2.0 && git push --tags` produces everything.
+# Release on tag: `git tag v3.3.0 && git push --tags` produces everything.
 #
 #   version         — the tag equals the crate version, and the tagged commit is on summer,
 #                     whose ruleset only takes pull requests with green, up-to-date CI

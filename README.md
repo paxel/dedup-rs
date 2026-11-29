@@ -52,8 +52,8 @@ built by this repository's release workflow from the tagged commit. Check a down
 the GitHub CLI:
 
 ```bash
-gh attestation verify dedup-3.2.0-linux-x86_64.tar.gz -R paxel/dedup-rs \
-  --signer-workflow paxel/gates/.github/workflows/provenance.yml --source-ref refs/tags/v3.2.0
+gh attestation verify dedup-3.3.0-linux-x86_64.tar.gz -R paxel/dedup-rs \
+  --signer-workflow paxel/gates/.github/workflows/provenance.yml --source-ref refs/tags/v3.3.0
 ```
 
 Each release also carries a source SBOM (`dedup-v<ver>-source.cdx.json`, CycloneDX) and the

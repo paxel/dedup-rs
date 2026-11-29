@@ -2,6 +2,15 @@
 
 Historical release notes for `dedup-rs`. The current release lives in [CHANGELOG.md](CHANGELOG.md).
 
+## [3.2.0] - 2026-11-26
+
+### Security
+
+- Every release comes with a source SBOM (CycloneDX) and a Sigstore bundle of the build
+  provenance of its files ([dedup-28](https://github.com/paxel/dedup-rs/issues/28)).
+- Dependencies with known vulnerabilities are updated: rustix and url
+  ([dedup-28](https://github.com/paxel/dedup-rs/issues/28)).
+
 ## [3.1.0] - 2026-11-07
 
 ### Changed
