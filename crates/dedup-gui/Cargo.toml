@@ -2,7 +2,7 @@
 # Published as `dedup-rs-gui` (the shorter names are taken on crates.io);
 # the lib target keeps the `dedup_gui` name so imports stay unchanged.
 name = "dedup-rs-gui"
-version = "3.2.0"
+version = "3.3.0"
 edition = "2024"
 description = "LCARS-styled egui desktop app of dedup-rs, a forensic data-inheritance triage tool"
 license = "MIT"
@@ -22,7 +22,7 @@ name = "dedup-gui"
 path = "src/bin/dedup_gui.rs"
 
 [dependencies]
-dedup-rs-core = { path = "../dedup-core", version = "3.2.0" }
+dedup-rs-core = { path = "../dedup-core", version = "3.3.0" }
 redb = "2.1"
 # eframe's defaults minus "winit/default", whose Adwaita window frame (only drawn
 # natively on Wayland) pulls in the unmaintained ttf-parser (RUSTSEC-2026-0192).
@@ -32,10 +32,10 @@ egui = "0.37"
 crossbeam-channel = "0.5"
 chrono = "0.4"
 open = "5"
-rfd = "0.17"
+rfd = "0.18"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-rodio = { version = "0.22", default-features = false, features = ["playback", "symphonia-all"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-all"] }
 # Every default format except "avif", which is only the AVIF encoder (rav1e):
 # the app never writes AVIF, and decoding it needs the separate avif-native.
 # No "exr": the exr crate pulls in the unmaintained paste (RUSTSEC-2024-0436).

@@ -669,16 +669,14 @@ fn zip_doc_text(path: &Path, mime: &str) -> Option<String> {
         loop {
             match reader.read_event_into(&mut buf) {
                 Ok(quick_xml::events::Event::Text(t)) => {
-                    if let Ok(text) = t.decode() {
-                        out.push_str(&text);
-                        out.push(' ');
-                    }
+                    out.push_str(t.as_ref());
+                    out.push(' ');
                 }
                 // A paragraph (`w:p`/`a:p`/`text:p`) or spreadsheet shared string
                 // (`si`) ends a line, so paragraph structure survives for the
                 // content diff. Whitespace-neutral for `text_hash`.
                 Ok(quick_xml::events::Event::End(e))
-                    if matches!(e.local_name().as_ref(), b"p" | b"si") =>
+                    if matches!(e.local_name().as_ref(), "p" | "si") =>
                 {
                     out.push('\n');
                 }
@@ -814,13 +812,13 @@ struct DecodedPrefix {
 /// fingerprint them. `None` when the container or codec is not understood at
 /// all; a stream that decodes partially yields whatever it produced.
 fn decode_audio_prefix(path: &Path) -> Option<DecodedPrefix> {
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::errors::Error as SymphoniaError;
     use symphonia::core::formats::FormatOptions;
+    use symphonia::core::formats::TrackType;
+    use symphonia::core::formats::probe::Hint;
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
 
     let file = std::fs::File::open(path).ok()?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
@@ -828,54 +826,60 @@ fn decode_audio_prefix(path: &Path) -> Option<DecodedPrefix> {
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let probed = symphonia::default::get_probe()
-        .format(
+    let mut format = symphonia::default::get_probe()
+        .probe(
             &hint,
             mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
+            FormatOptions::default(),
+            MetadataOptions::default(),
         )
         .ok()?;
-    let mut format = probed.format;
-    let track = format.default_track()?;
+    let track = format.default_track(TrackType::Audio)?;
     let track_id = track.id;
-    let params = track.codec_params.clone();
+    let params = track.codec_params.as_ref()?.audio()?.clone();
     // A container states its length in its own time base (an MP4 track's
     // timescale, which need not be the codec's rate — HE-AAC halves it);
     // only a bare stream's frame count is in codec samples.
-    let duration_ms = match (params.n_frames, params.time_base, params.sample_rate) {
-        (Some(frames), Some(time_base), _) => {
-            let t = time_base.calc_time(frames);
-            Some((t.seconds as f64 * 1000.0 + t.frac * 1000.0) as u32)
-        }
-        (Some(frames), None, Some(rate)) if rate > 0 => {
+    let duration_ms = match (
+        track.duration,
+        track.time_base,
+        track.num_frames,
+        params.sample_rate,
+    ) {
+        (Some(duration), Some(time_base), _, _) => time_base
+            .calc_duration(duration)
+            .map(|t| t.as_millis().clamp(0, i128::from(u32::MAX)) as u32),
+        (_, _, Some(frames), Some(rate)) if rate > 0 => {
             Some((frames as f64 / f64::from(rate) * 1000.0) as u32)
         }
         _ => None,
     };
 
-    let mut decoder =
-        match symphonia::default::get_codecs().make(&params, &DecoderOptions::default()) {
-            Ok(d) => d,
-            Err(_) => {
-                return Some(DecodedPrefix {
-                    duration_ms,
-                    fingerprint: Vec::new(),
-                });
-            }
-        };
+    // symphonia 0.6 trims encoder delay and padding by default; 0.5 did not,
+    // and stored fingerprints were taken from the untrimmed stream.
+    let mut decoder = match symphonia::default::get_codecs()
+        .make_audio_decoder(&params, &AudioDecoderOptions::default().gapless(false))
+    {
+        Ok(d) => d,
+        Err(_) => {
+            return Some(DecodedPrefix {
+                duration_ms,
+                fingerprint: Vec::new(),
+            });
+        }
+    };
 
     let mut printer = rusty_chromaprint::Fingerprinter::new(&chromaprint_config());
     // The stream's real rate and channel layout are only certain once a packet
     // has decoded (the container's declaration may be absent), so the
     // fingerprinter starts lazily and the sample buffer follows the spec.
     let mut started: Option<(u32, u32)> = None;
-    let mut sample_buf: Option<SampleBuffer<i16>> = None;
+    let mut samples: Vec<i16> = Vec::new();
     let mut frames_left: u64 = 0;
 
     // The packet loop ends at end of stream or an unreadable remainder alike.
-    while let Ok(packet) = format.next_packet() {
-        if packet.track_id() != track_id {
+    while let Ok(Some(packet)) = format.next_packet() {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
@@ -883,9 +887,9 @@ fn decode_audio_prefix(path: &Path) -> Option<DecodedPrefix> {
             Err(SymphoniaError::DecodeError(_)) => continue, // a damaged frame
             Err(_) => break,
         };
-        let spec = *decoded.spec();
-        let rate = spec.rate;
-        let channels = spec.channels.count() as u32;
+        let spec = decoded.spec();
+        let rate = spec.rate();
+        let channels = spec.channels().count() as u32;
         if channels == 0 || rate == 0 {
             break;
         }
@@ -900,19 +904,12 @@ fn decode_audio_prefix(path: &Path) -> Option<DecodedPrefix> {
             frames_left = u64::from(rate).saturating_mul(u64::from(AUDIO_FINGERPRINT_SECS));
         }
         let frames = decoded.frames() as u64;
-        let buf = match sample_buf.as_mut() {
-            Some(buf) if buf.capacity() >= decoded.capacity().saturating_mul(channels as usize) => {
-                buf
-            }
-            _ => sample_buf.insert(SampleBuffer::<i16>::new(decoded.capacity() as u64, spec)),
-        };
-        buf.copy_interleaved_ref(decoded);
+        decoded.copy_to_vec_interleaved(&mut samples);
         let take = frames.min(frames_left) as usize;
-        let samples = buf.samples();
         printer.consume(
             samples
                 .get(..take.saturating_mul(channels as usize))
-                .unwrap_or(samples),
+                .unwrap_or(&samples),
         );
         frames_left = frames_left.saturating_sub(take as u64);
         if frames_left == 0 {
