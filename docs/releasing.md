@@ -49,7 +49,6 @@ Repository **secrets** (Settings → Secrets and variables → Actions):
 
 - `GATES_ALERTS_TOKEN` — a fine-grained token with Secret scanning alerts: read, for the
   release gate and the weekly Security run.
-- `SQ_TOKEN` — the SonarQube Cloud token, for CI's analysis.
 - `CARGO_REGISTRY_TOKEN` — a crates.io API token with publish scope.
 - `CHANNEL_PAT` — a personal access token with push access to
   `paxel/homebrew-tap` and `paxel/scoop-bucket`.
